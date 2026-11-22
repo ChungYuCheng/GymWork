@@ -114,7 +114,8 @@ fun SessionScreen(
         },
     ) { pad ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad).imePadding(),
+            // pad 已含 bottomBar（含 imePadding）的高度，不能再加一次 imePadding，否則鍵盤開啟時列表高度會被扣成 0
+            Modifier.fillMaxSize().padding(pad),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
