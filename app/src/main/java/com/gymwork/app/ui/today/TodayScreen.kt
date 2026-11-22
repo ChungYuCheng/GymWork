@@ -45,6 +45,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gymwork.app.data.db.PlanItemWithExercise
 import com.gymwork.app.data.db.WorkoutDay
@@ -65,7 +66,12 @@ private val zhTw = Locale.TRADITIONAL_CHINESE
 @Composable
 fun TodayScreen(repo: WorkoutRepository, onStart: (Long) -> Unit, onExercise: (Long) -> Unit) {
     val days by repo.days.collectAsStateWithLifecycle(emptyList())
-    val today = remember { LocalDate.now() }
+    var today by remember { mutableStateOf(LocalDate.now()) }
+    // 跨過午夜後回到 App 時重新取得今天日期
+    LifecycleResumeEffect(Unit) {
+        today = LocalDate.now()
+        onPauseOrDispose { }
+    }
     val todayDay = days.firstOrNull { it.weekday == today.dayOfWeek.value }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
 

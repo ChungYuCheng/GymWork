@@ -103,7 +103,7 @@ fun SessionScreen(
         bottomBar = {
             Button(
                 onClick = { confirmSave = true },
-                enabled = !vm.loading,
+                enabled = !vm.loading && !vm.saving,
                 modifier = Modifier.fillMaxWidth().padding(16.dp).imePadding(),
                 shape = RoundedCornerShape(14.dp),
             ) {
@@ -124,7 +124,7 @@ fun SessionScreen(
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            items(vm.blocks, key = { it.exercise.id }) { b ->
+            items(vm.blocks, key = { b -> b.planItem?.let { "p${it.id}" } ?: "e${b.exercise.id}" }) { b ->
                 BlockCard(vm, b, dayColor(vm.day?.colorHex ?: 0xFF4FC3F7), onExercise)
             }
             item {
@@ -161,7 +161,7 @@ fun SessionScreen(
             text = {
                 Text(
                     if (n == 0) "目前沒有任何填寫次數的組，確定要儲存空白紀錄？"
-                    else "將儲存 $n 組（日期 ${vm.date}）。" + if (!vm.isEditing) "\n菜單的目前重量會更新為本次各動作的最高工作重量。" else "",
+                    else "將儲存 $n 組（日期 ${vm.date}）。" + if (!vm.isEditing) "\n菜單的目前重量會更新為本次各動作完成目標組數的工作重量。" else "",
                 )
             },
             confirmButton = { TextButton(onClick = { confirmSave = false; vm.save(onBack) }) { Text("儲存") } },
@@ -229,7 +229,10 @@ private fun androidx.compose.foundation.layout.RowScope.HeaderCell(text: String,
 private fun NumField(value: String, onChange: (String) -> Unit, modifier: Modifier, decimal: Boolean = false, placeholder: String = "") {
     OutlinedTextField(
         value = value,
-        onValueChange = { v -> if (v.isEmpty() || v.matches(Regex(if (decimal) "\\d{0,4}(\\.\\d{0,2})?" else "\\d{0,3}"))) onChange(v) },
+        onValueChange = { raw ->
+            // 部分語系的小數鍵盤會送出逗號，統一轉成小數點
+            val v = if (decimal) raw.replace(',', '.') else raw
+            if (v.isEmpty() || v.matches(Regex(if (decimal) "\\d{0,4}(\\.\\d{0,2})?" else "\\d{0,3}"))) onChange(v) },
         modifier = modifier,
         singleLine = true,
         placeholder = { Text(placeholder, style = MaterialTheme.typography.bodySmall) },

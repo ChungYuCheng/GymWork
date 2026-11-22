@@ -209,7 +209,9 @@ private fun PlanItemDialog(p: PlanItemWithExercise, onDismiss: () -> Unit, onSav
 @Composable
 private fun Num(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier, decimal: Boolean = false) {
     OutlinedTextField(
-        value, { v -> if (v.isEmpty() || v.matches(Regex(if (decimal) "\\d{0,4}(\\.\\d{0,2})?" else "\\d{0,3}"))) onChange(v) },
+        value, { raw ->
+            val v = if (decimal) raw.replace(',', '.') else raw
+            if (v.isEmpty() || v.matches(Regex(if (decimal) "\\d{0,4}(\\.\\d{0,2})?" else "\\d{0,3}"))) onChange(v) },
         label = { Text(label, style = MaterialTheme.typography.labelSmall) },
         singleLine = true, modifier = modifier,
         keyboardOptions = KeyboardOptions(keyboardType = if (decimal) KeyboardType.Decimal else KeyboardType.Number),

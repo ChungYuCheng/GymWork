@@ -16,8 +16,12 @@ import com.gymwork.app.domain.LoggedSet
 import com.gymwork.app.domain.ProgressionCalculator
 import com.gymwork.app.domain.Suggestion
 import com.gymwork.app.domain.formatKg
+import com.gymwork.app.domain.parseKg
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 
 class SetRow(weight: String, reps: String, rir: String = "", done: Boolean = false) {
@@ -46,6 +50,7 @@ class SessionViewModel(
     var date by mutableStateOf(LocalDate.now())
     var note by mutableStateOf("")
     var loading by mutableStateOf(true); private set
+    var saving by mutableStateOf(false); private set
     val blocks = mutableStateListOf<ExerciseBlock>()
     val isEditing get() = sessionId != null
 
@@ -75,8 +80,11 @@ class SessionViewModel(
                 }
                 val logs = repo.getSetLogs(sessionId).groupBy { it.exerciseId }
                 val planExIds = plan.map { it.exercise.id }
+                val assigned = mutableSetOf<Long>()
                 plan.forEach { p ->
-                    val rows = logs[p.exercise.id].orEmpty().map { SetRow(formatKg(it.weightKg), it.reps.toString(), it.rir?.toString() ?: "", done = true) }
+                    // 同一動作在菜單出現多次時，紀錄只放在第一個 block，避免重複存檔
+                    val own = if (assigned.add(p.exercise.id)) logs[p.exercise.id].orEmpty() else emptyList()
+                    val rows = own.map { SetRow(formatKg(it.weightKg), it.reps.toString(), it.rir?.toString() ?: "", done = true) }
                     blocks += ExerciseBlock(p.exercise, p.item, Suggestion.NoHistory, emptyList(), rows)
                 }
                 // 已從菜單移除但當時有做的動作
@@ -106,16 +114,22 @@ class SessionViewModel(
     fun loggedSetCount(): Int = blocks.sumOf { b -> b.rows.count { (it.reps.toIntOrNull() ?: 0) > 0 } }
 
     fun save(onSaved: () -> Unit) {
+        if (saving) return
+        saving = true
         val inputs = blocks.flatMap { b ->
             b.rows.mapNotNull { r ->
                 val reps = r.reps.toIntOrNull() ?: return@mapNotNull null
                 if (reps <= 0) return@mapNotNull null
-                SetInput(b.exercise.id, r.weight.toDoubleOrNull() ?: 0.0, reps, r.rir.toIntOrNull())
+                SetInput(b.exercise.id, parseKg(r.weight) ?: 0.0, reps, r.rir.toIntOrNull())
             }
         }
         viewModelScope.launch {
-            repo.saveSession(sessionId, dayId, date, inputs, note, updateWeights = sessionId == null)
-            onSaved()
+            // 使用者在儲存中離開畫面也要把交易做完，不能讓紀錄靜默遺失
+            withContext(NonCancellable) {
+                repo.saveSession(sessionId, dayId, date, inputs, note, updateWeights = sessionId == null)
+            }
+            // 畫面已離開時不再導航，避免 pop 到別的畫面
+            if (isActive) onSaved()
         }
     }
 }

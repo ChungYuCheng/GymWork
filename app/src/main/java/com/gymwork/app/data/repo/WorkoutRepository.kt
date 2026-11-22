@@ -9,6 +9,7 @@ import com.gymwork.app.data.db.SeedData
 import com.gymwork.app.data.db.Session
 import com.gymwork.app.data.db.SetLog
 import com.gymwork.app.data.db.WorkoutDay
+import com.gymwork.app.domain.ProgressionCalculator
 import kotlinx.coroutines.flow.first
 import java.time.LocalDate
 import java.time.ZoneId
@@ -76,7 +77,8 @@ class WorkoutRepository(private val db: GymDatabase) {
 
     /**
      * 儲存（或覆寫）一次訓練。sessionId 為 null 時新增。
-     * updateWeights = true 時，把該日菜單的目前重量更新為每個動作最後一組「最重」的工作重量。
+     * updateWeights = true 時，把該日菜單的目前重量更新為每個動作的工作重量
+     * （至少完成目標組數的最高重量，見 [ProgressionCalculator.workingWeight]）。
      */
     suspend fun saveSession(
         sessionId: Long?,
@@ -87,22 +89,24 @@ class WorkoutRepository(private val db: GymDatabase) {
         updateWeights: Boolean,
     ): Long = db.withTransaction {
         val now = System.currentTimeMillis()
-        val id = if (sessionId == null) {
+        // 編輯中的紀錄若已被刪除，改為新增一筆，避免資料遺失或崩潰
+        val old = sessionId?.let { dao.getSession(it) }
+        val id = if (old == null) {
             dao.insertSession(Session(dayId = dayId, dateEpochDay = date.toEpochDay(), startedAt = now, finishedAt = now, note = note))
         } else {
-            val old = dao.getSession(sessionId)!!
             dao.updateSession(old.copy(dateEpochDay = date.toEpochDay(), note = note, finishedAt = old.finishedAt ?: now))
-            dao.deleteSetLogsForSession(sessionId)
-            sessionId
+            dao.deleteSetLogsForSession(old.id)
+            old.id
         }
         val counters = mutableMapOf<Long, Int>()
         dao.insertSetLogs(sets.map {
             SetLog(sessionId = id, exerciseId = it.exerciseId, setIndex = counters.merge(it.exerciseId, 1, Int::plus)!!, weightKg = it.weightKg, reps = it.reps, rir = it.rir)
         })
         if (updateWeights) {
-            val maxByEx = sets.filter { it.reps > 0 }.groupBy { it.exerciseId }.mapValues { (_, v) -> v.maxOf { it.weightKg } }
+            val weightsByEx = sets.filter { it.reps > 0 }.groupBy({ it.exerciseId }, { it.weightKg })
             val updated = dao.getPlan(dayId).mapNotNull { p ->
-                maxByEx[p.item.exerciseId]?.let { w -> p.item.copy(currentWeightKg = w) }
+                val w = weightsByEx[p.item.exerciseId]?.let { ProgressionCalculator.workingWeight(it, p.item.targetSets) }
+                w?.let { p.item.copy(currentWeightKg = it) }
             }
             if (updated.isNotEmpty()) dao.updatePlanItems(updated)
         }
@@ -117,10 +121,13 @@ class WorkoutRepository(private val db: GymDatabase) {
     suspend fun updatePlanItem(item: PlanItem) = dao.updatePlanItem(item)
     suspend fun deletePlanItem(item: PlanItem) = dao.deletePlanItem(item)
 
-    suspend fun addPlanItem(dayId: Long, exerciseId: Long) {
+    /** 加入動作到菜單；同一天已有此動作時不重複加入，回傳是否有加入。 */
+    suspend fun addPlanItem(dayId: Long, exerciseId: Long): Boolean = db.withTransaction {
+        if (dao.getPlan(dayId).any { it.item.exerciseId == exerciseId }) return@withTransaction false
         dao.insertPlanItem(
             PlanItem(dayId = dayId, exerciseId = exerciseId, sortOrder = dao.maxSortOrder(dayId) + 1, targetSets = 3, repMin = 8, repMax = 12, currentWeightKg = 0.0)
         )
+        true
     }
 
     suspend fun move(dayId: Long, itemId: Long, delta: Int) {

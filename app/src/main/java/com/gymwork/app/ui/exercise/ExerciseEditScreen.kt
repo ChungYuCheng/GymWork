@@ -46,6 +46,7 @@ fun ExerciseEditScreen(repo: WorkoutRepository, exerciseId: Long, addToDayId: Lo
     var equipment by rememberSaveable { mutableStateOf("") }
     var muscles by rememberSaveable { mutableStateOf("") }
     var cues by rememberSaveable { mutableStateOf("") }
+    var saving by androidx.compose.runtime.remember { mutableStateOf(false) }
 
     LaunchedEffect(exerciseId) {
         if (exerciseId != 0L) {
@@ -64,11 +65,15 @@ fun ExerciseEditScreen(repo: WorkoutRepository, exerciseId: Long, addToDayId: Lo
                 title = { Text(if (exerciseId == 0L) "新增動作" else "編輯動作") },
                 navigationIcon = { IconButton(onClick = onDone) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
                 actions = {
-                    TextButton(enabled = nameZh.isNotBlank(), onClick = {
+                    TextButton(enabled = nameZh.isNotBlank() && !saving, onClick = {
+                        saving = true
                         scope.launch {
-                            val o = original
-                            if (o != null) {
-                                repo.updateExercise(o.copy(nameZh = nameZh.trim(), nameEn = nameEn.trim(), equipment = equipment.trim(), primaryMuscles = muscles.trim(), cuesText = cues.trim()))
+                            if (exerciseId != 0L) {
+                                // 旋轉後 original 可能尚未重新載入，直接從 DB 取，避免誤走新增分支
+                                val o = original ?: repo.exercise(exerciseId).first()
+                                if (o != null) {
+                                    repo.updateExercise(o.copy(nameZh = nameZh.trim(), nameEn = nameEn.trim(), equipment = equipment.trim(), primaryMuscles = muscles.trim(), cuesText = cues.trim()))
+                                }
                             } else {
                                 val id = repo.createExercise(Exercise(nameZh = nameZh.trim(), nameEn = nameEn.trim(), equipment = equipment.trim(), primaryMuscles = muscles.trim(), cuesText = cues.trim()))
                                 addToDayId?.let { repo.addPlanItem(it, id) }

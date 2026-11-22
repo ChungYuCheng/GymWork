@@ -46,4 +46,42 @@ class ProgressionCalculatorTest {
         assertEquals("7.5", formatKg(7.5))
         assertEquals("11.25", formatKg(11.25))
     }
+
+    @Test fun formatKg_ignoresDefaultLocale() {
+        val prev = java.util.Locale.getDefault()
+        try {
+            java.util.Locale.setDefault(java.util.Locale.GERMANY)
+            assertEquals("22.5", formatKg(22.5))
+            assertEquals("11.25", formatKg(11.25))
+        } finally {
+            java.util.Locale.setDefault(prev)
+        }
+    }
+
+    @Test fun parseKg_acceptsCommaAndDot() {
+        assertEquals(22.5, parseKg("22,5")!!, 1e-9)
+        assertEquals(22.5, parseKg("22.5")!!, 1e-9)
+        assertEquals(null, parseKg(""))
+    }
+
+    @Test fun workingWeight_singleHeavySetDoesNotRaise() {
+        assertEquals(50.0, ProgressionCalculator.workingWeight(listOf(50.0, 50.0, 55.0), 3)!!, 1e-9)
+    }
+
+    @Test fun workingWeight_allSameWeight() {
+        assertEquals(20.0, ProgressionCalculator.workingWeight(listOf(20.0, 20.0, 20.0), 3)!!, 1e-9)
+    }
+
+    @Test fun workingWeight_fewerSetsThanTarget_usesLightest() {
+        assertEquals(40.0, ProgressionCalculator.workingWeight(listOf(45.0, 40.0), 3)!!, 1e-9)
+    }
+
+    @Test fun workingWeight_extraSetsAboveTarget() {
+        // 4 組 60、2 組 50，目標 3 組 → 60
+        assertEquals(60.0, ProgressionCalculator.workingWeight(listOf(60.0, 60.0, 60.0, 60.0, 50.0, 50.0), 3)!!, 1e-9)
+    }
+
+    @Test fun workingWeight_empty() {
+        assertEquals(null, ProgressionCalculator.workingWeight(emptyList(), 3))
+    }
 }
