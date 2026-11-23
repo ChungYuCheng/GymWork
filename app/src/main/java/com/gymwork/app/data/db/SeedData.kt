@@ -30,7 +30,6 @@ object SeedData {
     data class DaySeed(
         val name: String,
         val subtitle: String,
-        val weekday: Int,
         val color: Long,
         val items: List<ItemSeed>,
     )
@@ -171,14 +170,14 @@ object SeedData {
     )
 
     val days = listOf(
-        DaySeed("Day 1 Push", "胸＋三頭肌", 2, 0xFFE53935, listOf(
+        DaySeed("Day 1 Push", "胸＋三頭肌", 0xFFE53935, listOf(
             ItemSeed("chest_press", 3, 8, 12, 20.0),
             ItemSeed("incline_smith", 3, 8, 12, 5.0, note = "每側"),
             ItemSeed("pec_deck", 3, 12, 15, 10.0),
             ItemSeed("cable_pushdown", 2, 10, 12, 10.0),
             ItemSeed("overhead_ext", 2, 10, 12, 0.0),
         )),
-        DaySeed("Day 2 Legs", "臀腿＋核心", 3, 0xFF1E88E5, listOf(
+        DaySeed("Day 2 Legs", "臀腿＋核心", 0xFF1E88E5, listOf(
             ItemSeed("leg_press", 3, 10, 12, 20.0, note = "每側"),
             ItemSeed("rdl", 3, 8, 12, 20.0, note = "空槓"),
             ItemSeed("leg_curl", 3, 10, 15, 0.0),
@@ -186,7 +185,7 @@ object SeedData {
             ItemSeed("calf_raise", 2, 12, 15, 0.0),
             ItemSeed("ab_crunch", 2, 12, 15, 0.0),
         )),
-        DaySeed("Day 3 Pull", "背＋二頭肌", 4, 0xFF43A047, listOf(
+        DaySeed("Day 3 Pull", "背＋二頭肌", 0xFF43A047, listOf(
             ItemSeed("lat_pulldown", 3, 8, 12, 25.0),
             ItemSeed("seated_row", 3, 8, 12, 25.0),
             ItemSeed("chest_supported_row", 2, 10, 12, 0.0),
@@ -195,7 +194,7 @@ object SeedData {
             ItemSeed("preacher_curl", 2, 10, 12, 2.5, increment = 1.25, note = "1.25kg 片×2"),
             ItemSeed("reverse_fly", 2, 12, 15, 0.0),
         )),
-        DaySeed("Day 4 胸＋肩", "胸肌專項＋肩膀", 6, 0xFF8E24AA, listOf(
+        DaySeed("Day 4 胸＋肩", "胸肌專項＋肩膀", 0xFF8E24AA, listOf(
             ItemSeed("chest_press", 2, 10, 12, 20.0),
             ItemSeed("incline_press", 2, 10, 12, 0.0),
             ItemSeed("pec_deck", 2, 12, 15, 10.0),

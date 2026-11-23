@@ -41,7 +41,7 @@ object Routes {
 private data class Tab(val route: String, val label: String, val icon: ImageVector)
 
 private val tabs = listOf(
-    Tab(Routes.TODAY, "今日", Icons.Filled.FitnessCenter),
+    Tab(Routes.TODAY, "首頁", Icons.Filled.FitnessCenter),
     Tab(Routes.HISTORY, "紀錄", Icons.Filled.History),
     Tab(Routes.PLAN, "菜單", Icons.Filled.EditNote),
 )

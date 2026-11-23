@@ -23,6 +23,7 @@ class WorkoutRepository(private val db: GymDatabase) {
     val days = dao.observeDays()
     val exercises = dao.observeExercises()
     val sessions = dao.observeSessions()
+    val latestSession = dao.observeLatestSession()
     val allSetLogs = dao.observeAllSetLogs()
 
     fun plan(dayId: Long) = dao.observePlan(dayId)
@@ -51,7 +52,7 @@ class WorkoutRepository(private val db: GymDatabase) {
                 )
             }
             val dayIds = SeedData.days.mapIndexed { i, d ->
-                val dayId = dao.insertDay(WorkoutDay(name = d.name, subtitle = d.subtitle, weekday = d.weekday, colorHex = d.color, sortOrder = i))
+                val dayId = dao.insertDay(WorkoutDay(name = d.name, subtitle = d.subtitle, colorHex = d.color, sortOrder = i))
                 d.items.forEachIndexed { j, it ->
                     dao.insertPlanItem(
                         PlanItem(

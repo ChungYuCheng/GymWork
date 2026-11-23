@@ -79,6 +79,9 @@ interface GymDao {
     @Query("SELECT * FROM session WHERE dayId = :dayId ORDER BY dateEpochDay DESC, startedAt DESC LIMIT 1")
     fun observeLastSessionForDay(dayId: Long): Flow<Session?>
 
+    @Query("SELECT * FROM session ORDER BY dateEpochDay DESC, startedAt DESC, id DESC LIMIT 1")
+    fun observeLatestSession(): Flow<Session?>
+
     // ---- Set logs ----
     @Insert
     suspend fun insertSetLogs(logs: List<SetLog>)

@@ -10,7 +10,8 @@ data class WorkoutDay(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,          // e.g. "Day 1 Push"
     val subtitle: String,      // e.g. "胸＋三頭肌"
-    val weekday: Int?,         // java.time.DayOfWeek value (1=Mon..7=Sun), null = 不固定
+    @Deprecated("不再使用：訓練日改為依課表順序輪替。保留欄位以避免 Room migration 重建資料表造成 CASCADE 刪除。")
+    val weekday: Int? = null,
     val colorHex: Long,        // ARGB
     val sortOrder: Int,
 )

@@ -48,9 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gymwork.app.data.db.PlanItemWithExercise
+import com.gymwork.app.data.db.Session
 import com.gymwork.app.data.db.WorkoutDay
 import com.gymwork.app.data.repo.WorkoutRepository
 import com.gymwork.app.domain.LoggedSet
+import com.gymwork.app.domain.NextDayResolver
 import com.gymwork.app.domain.ProgressionCalculator
 import com.gymwork.app.domain.formatKg
 import com.gymwork.app.ui.components.ExerciseImage
@@ -66,20 +68,13 @@ private val zhTw = Locale.TRADITIONAL_CHINESE
 @Composable
 fun TodayScreen(repo: WorkoutRepository, onStart: (Long) -> Unit, onExercise: (Long) -> Unit) {
     val days by repo.days.collectAsStateWithLifecycle(emptyList())
-    var today by remember { mutableStateOf(LocalDate.now()) }
-    // 跨過午夜後回到 App 時重新取得今天日期
-    LifecycleResumeEffect(Unit) {
-        today = LocalDate.now()
-        onPauseOrDispose { }
-    }
-    val todayDay = days.firstOrNull { it.weekday == today.dayOfWeek.value }
+    val latest by repo.latestSession.collectAsStateWithLifecycle(null)
+    val nextDay = NextDayResolver.next(days, latest?.dayId)
+    val lastDay = days.firstOrNull { it.id == latest?.dayId }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    LaunchedEffect(days) {
-        if (selectedId == null && days.isNotEmpty()) {
-            selectedId = (todayDay ?: nextTrainingDay(days, today.dayOfWeek))?.id
-        }
-    }
+    // 下一個訓練日改變（完成一次訓練後）時，自動切換到新的下一日
+    LaunchedEffect(nextDay?.id) { selectedId = nextDay?.id }
     val selected = days.firstOrNull { it.id == selectedId }
 
     Scaffold(
@@ -87,14 +82,14 @@ fun TodayScreen(repo: WorkoutRepository, onStart: (Long) -> Unit, onExercise: (L
             if (selected != null) ExtendedFloatingActionButton(
                 onClick = { onStart(selected.id) },
                 icon = { Icon(Icons.Filled.PlayArrow, null) },
-                text = { Text("開始訓練／輸入紀錄") },
+                text = { Text(if (selected.id == nextDay?.id) "開始訓練" else "改練／補登此日") },
                 containerColor = dayColor(selected.colorHex),
                 contentColor = Color.White,
             )
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
-            Header(today, todayDay)
+            Header(nextDay, lastDay, latest)
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -104,7 +99,7 @@ fun TodayScreen(repo: WorkoutRepository, onStart: (Long) -> Unit, onExercise: (L
                     FilterChip(
                         selected = d.id == selectedId,
                         onClick = { selectedId = d.id },
-                        label = { Text("${d.name}${d.weekday?.let { " · 週" + weekdayZh(it) } ?: ""}") },
+                        label = { Text(if (d.id == nextDay?.id) "${d.name} · 下一個" else d.name) },
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c, selectedLabelColor = Color.White),
                     )
                 }
@@ -115,17 +110,17 @@ fun TodayScreen(repo: WorkoutRepository, onStart: (Long) -> Unit, onExercise: (L
 }
 
 @Composable
-private fun Header(today: LocalDate, todayDay: WorkoutDay?) {
+private fun Header(nextDay: WorkoutDay?, lastDay: WorkoutDay?, latest: Session?) {
     Column(Modifier.padding(16.dp)) {
         Text(
-            "${today.monthValue}月${today.dayOfMonth}日 星期${weekdayZh(today.dayOfWeek.value)}",
+            if (latest != null && lastDay != null) "上次完成：${lastDay.name}（${LocalDate.ofEpochDay(latest.dateEpochDay)}）" else "尚未開始訓練",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            if (todayDay != null) "今天：${todayDay.name}｜${todayDay.subtitle}" else "今天是休息日 😌",
+            if (nextDay != null) "下一次訓練：${nextDay.name}｜${nextDay.subtitle}" else "尚無課表",
             style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
         )
-        if (todayDay == null) Text("可以選擇下方任一天查看或補登紀錄", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("完成後會自動輪到下一日；也可選擇下方任一天改練或補登", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -208,11 +203,3 @@ fun summarizeSets(sets: List<Pair<Double, Int>>): String {
 }
 
 fun weekdayZh(v: Int): String = DayOfWeek.of(v).getDisplayName(TextStyle.NARROW, zhTw)
-
-private fun nextTrainingDay(days: List<WorkoutDay>, from: DayOfWeek): WorkoutDay? {
-    for (offset in 1..7) {
-        val wd = from.plus(offset.toLong()).value
-        days.firstOrNull { it.weekday == wd }?.let { return it }
-    }
-    return days.firstOrNull()
-}
