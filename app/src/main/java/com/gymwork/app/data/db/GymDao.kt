@@ -17,8 +17,20 @@ interface GymDao {
     @Query("SELECT * FROM workout_day WHERE id = :id")
     suspend fun getDay(id: Long): WorkoutDay?
 
+    @Query("SELECT * FROM workout_day")
+    suspend fun getDays(): List<WorkoutDay>
+
     @Insert
     suspend fun insertDay(day: WorkoutDay): Long
+
+    @Update
+    suspend fun updateDay(day: WorkoutDay)
+
+    @Delete
+    suspend fun deleteDay(day: WorkoutDay)
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM workout_day")
+    suspend fun maxDaySortOrder(): Int
 
     // ---- Exercises ----
     @Query("SELECT * FROM exercise ORDER BY nameZh")
@@ -26,6 +38,9 @@ interface GymDao {
 
     @Query("SELECT * FROM exercise WHERE id = :id")
     fun observeExercise(id: Long): Flow<Exercise?>
+
+    @Query("SELECT * FROM exercise")
+    suspend fun getExercises(): List<Exercise>
 
     @Insert
     suspend fun insertExercise(e: Exercise): Long
@@ -44,6 +59,12 @@ interface GymDao {
 
     @Query("SELECT * FROM plan_item WHERE exerciseId = :exerciseId")
     fun observePlanItemsForExercise(exerciseId: Long): Flow<List<PlanItem>>
+
+    @Query("SELECT * FROM plan_item")
+    fun observeAllPlanItems(): Flow<List<PlanItem>>
+
+    @Query("SELECT * FROM plan_item WHERE exerciseId IN (:exerciseIds)")
+    suspend fun getPlanItemsForExercises(exerciseIds: List<Long>): List<PlanItem>
 
     @Insert
     suspend fun insertPlanItem(item: PlanItem): Long
@@ -69,6 +90,9 @@ interface GymDao {
 
     @Delete
     suspend fun deleteSession(s: Session)
+
+    @Query("SELECT COUNT(*) FROM session WHERE dayId = :dayId")
+    suspend fun countSessionsForDay(dayId: Long): Int
 
     @Query("SELECT * FROM session WHERE id = :id")
     suspend fun getSession(id: Long): Session?

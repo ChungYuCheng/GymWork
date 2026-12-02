@@ -16,6 +16,10 @@ class GymApp : Application() {
     override fun onCreate() {
         super.onCreate()
         repository = WorkoutRepository(GymDatabase.build(this))
-        appScope.launch { repository.seedIfEmpty() }
+        val prefs = getSharedPreferences("seed", MODE_PRIVATE)
+        appScope.launch {
+            val v = repository.syncSeedData(prefs.getInt("version", 0))
+            prefs.edit().putInt("version", v).apply()
+        }
     }
 }
