@@ -1,7 +1,6 @@
 package com.gymwork.app.ui.today
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,50 +8,47 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.gymwork.app.data.db.PlanItem
 import com.gymwork.app.data.db.PlanItemWithExercise
-import com.gymwork.app.data.db.Session
+import com.gymwork.app.data.db.SeedData
 import com.gymwork.app.data.db.WorkoutDay
 import com.gymwork.app.data.repo.WorkoutRepository
 import com.gymwork.app.domain.LoggedSet
-import com.gymwork.app.domain.NextDayResolver
+import com.gymwork.app.domain.ComboRecommender
 import com.gymwork.app.domain.ProgressionCalculator
 import com.gymwork.app.domain.formatKg
 import com.gymwork.app.ui.components.ExerciseImage
@@ -65,62 +61,107 @@ import java.util.Locale
 
 private val zhTw = Locale.TRADITIONAL_CHINESE
 
+/** 首頁：依類型列出所有菜單組合，自由挑選；頂部推薦最久沒練的組合。 */
 @Composable
-fun TodayScreen(repo: WorkoutRepository, onStart: (Long) -> Unit, onExercise: (Long) -> Unit) {
+fun TodayScreen(repo: WorkoutRepository, onOpenCombo: (Long) -> Unit) {
     val days by repo.days.collectAsStateWithLifecycle(emptyList())
-    val latest by repo.latestSession.collectAsStateWithLifecycle(null)
-    val nextDay = NextDayResolver.next(days, latest?.dayId)
-    val lastDay = days.firstOrNull { it.id == latest?.dayId }
-    var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val sessions by repo.sessions.collectAsStateWithLifecycle(emptyList())
+    val planItems by repo.allPlanItems.collectAsStateWithLifecycle(emptyList())
 
-    // 下一個訓練日改變（完成一次訓練後）時，自動切換到新的下一日
-    LaunchedEffect(nextDay?.id) { selectedId = nextDay?.id }
-    val selected = days.firstOrNull { it.id == selectedId }
+    val lastTrained = sessions.groupBy { it.dayId }.mapValues { (_, list) -> list.maxOf { it.dateEpochDay } }
+    val itemsByDay = planItems.groupBy { it.dayId }
+    val recommended = ComboRecommender.recommend(days.filter { itemsByDay[it.id].orEmpty().isNotEmpty() }, lastTrained)
+    val latest = sessions.firstOrNull()
+    val latestDay = days.firstOrNull { it.id == latest?.dayId }
+    val categories = (SeedData.categories + days.map { it.category }).distinct()
 
-    Scaffold(
-        floatingActionButton = {
-            if (selected != null) ExtendedFloatingActionButton(
-                onClick = { onStart(selected.id) },
-                icon = { Icon(Icons.Filled.PlayArrow, null) },
-                text = { Text(if (selected.id == nextDay?.id) "開始訓練" else "改練／補登此日") },
-                containerColor = dayColor(selected.colorHex),
-                contentColor = Color.White,
+    LazyColumn(
+        Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Text("今天想練哪一套？", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                if (latest != null && latestDay != null) "上次練：${latestDay.name}（${LocalDate.ofEpochDay(latest.dateEpochDay)}）" else "尚未開始訓練",
+                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        },
-    ) { pad ->
-        Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
-            Header(nextDay, lastDay, latest)
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(days, key = { it.id }) { d ->
-                    val c = dayColor(d.colorHex)
-                    FilterChip(
-                        selected = d.id == selectedId,
-                        onClick = { selectedId = d.id },
-                        label = { Text(if (d.id == nextDay?.id) "${d.name} · 下一個" else d.name) },
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = c, selectedLabelColor = Color.White),
-                    )
+        }
+        if (recommended.isNotEmpty()) {
+            item { SectionTitle("推薦（最久沒練）") }
+            items(recommended, key = { "rec_${it.id}" }) { d ->
+                ComboCard(d, itemsByDay[d.id].orEmpty(), lastTrained[d.id], highlighted = true) { onOpenCombo(d.id) }
+            }
+        }
+        categories.forEach { cat ->
+            val inCat = days.filter { it.category == cat }
+            if (inCat.isNotEmpty()) {
+                item(key = "cat_$cat") { SectionTitle(cat.ifBlank { "其他" }) }
+                items(inCat, key = { it.id }) { d ->
+                    ComboCard(d, itemsByDay[d.id].orEmpty(), lastTrained[d.id], highlighted = false) { onOpenCombo(d.id) }
                 }
             }
-            if (selected != null) DayPlan(repo, selected, onExercise)
         }
     }
 }
 
 @Composable
-private fun Header(nextDay: WorkoutDay?, lastDay: WorkoutDay?, latest: Session?) {
-    Column(Modifier.padding(16.dp)) {
-        Text(
-            if (latest != null && lastDay != null) "上次完成：${lastDay.name}（${LocalDate.ofEpochDay(latest.dateEpochDay)}）" else "尚未開始訓練",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            if (nextDay != null) "下一次訓練：${nextDay.name}｜${nextDay.subtitle}" else "尚無課表",
-            style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-        )
-        Text("完成後會自動輪到下一日；也可選擇下方任一天改練或補登", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun SectionTitle(text: String) {
+    Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun ComboCard(day: WorkoutDay, items: List<PlanItem>, lastEpochDay: Long?, highlighted: Boolean, onClick: () -> Unit) {
+    val color = dayColor(day.colorHex)
+    Card(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlighted) color.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface,
+        ),
+    ) {
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(width = 6.dp, height = 44.dp).clip(RoundedCornerShape(3.dp)).background(color))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text("${day.name}｜${day.subtitle}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "${items.size} 個動作 · ${items.sumOf { it.targetSets }} 組 · " +
+                        (lastEpochDay?.let { "上次 ${LocalDate.ofEpochDay(it)}" } ?: "尚未練過"),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** 單一組合的內容與「開始訓練」。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ComboScreen(repo: WorkoutRepository, dayId: Long, onBack: () -> Unit, onStart: (Long) -> Unit, onExercise: (Long) -> Unit) {
+    val days by repo.days.collectAsStateWithLifecycle(emptyList())
+    val day = days.firstOrNull { it.id == dayId }
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(day?.name ?: "") },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") } },
+            )
+        },
+        floatingActionButton = {
+            if (day != null) ExtendedFloatingActionButton(
+                onClick = { onStart(day.id) },
+                icon = { Icon(Icons.Filled.PlayArrow, null) },
+                text = { Text("開始訓練") },
+                containerColor = dayColor(day.colorHex),
+                contentColor = Color.White,
+            )
+        },
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad)) {
+            if (day != null) DayPlan(repo, day, onExercise)
+        }
     }
 }
 

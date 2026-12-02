@@ -75,7 +75,7 @@ fun HistoryScreen(repo: WorkoutRepository, onOpen: (Session) -> Unit) {
                     Box(Modifier.width(6.dp).height(72.dp).background(day?.let { dayColor(it.colorHex) } ?: MaterialTheme.colorScheme.outline))
                     Column(Modifier.weight(1f).padding(12.dp)) {
                         Text("$date（${weekdayZh(date.dayOfWeek.value)}）", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(day?.let { "${it.name}｜${it.subtitle}" } ?: "（已刪除的訓練日）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text(day?.let { "${it.name}｜${it.subtitle}" } ?: "（已刪除的組合）", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                         Spacer(Modifier.height(2.dp))
                         Text(
                             "${sl.map { it.exerciseId }.distinct().size} 個動作 · ${sl.size} 組 · 總量 ${formatKg(volume)} kg" +

@@ -10,7 +10,7 @@ import com.gymwork.app.data.db.Session
 import com.gymwork.app.data.db.SetLog
 import com.gymwork.app.data.db.WorkoutDay
 import com.gymwork.app.domain.ProgressionCalculator
-import kotlinx.coroutines.flow.first
+import com.gymwork.app.domain.SeedSync
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -39,46 +39,75 @@ class WorkoutRepository(private val db: GymDatabase) {
     suspend fun getSetLogs(sessionId: Long) = dao.getSetLogs(sessionId)
     suspend fun getLastSets(exerciseId: Long) = dao.getLastSetsForExercise(exerciseId)
 
-    suspend fun seedIfEmpty() {
-        if (dao.observeDays().first().isNotEmpty()) return
-        db.withTransaction {
-            val exIds = SeedData.exercises.associate { e ->
-                e.key to dao.insertExercise(
-                    Exercise(
-                        nameZh = e.nameZh, nameEn = e.nameEn, equipment = e.equipment,
-                        primaryMuscles = e.muscles, cuesText = e.cues.joinToString("\n"),
-                        imageKey = "ex_${e.key}",
+    /**
+     * 補上內建動作與組合（見 [SeedSync]），回傳同步後的版本，由呼叫端保存。
+     * 首次安裝（資料庫為空）時另外寫入範例紀錄。
+     */
+    suspend fun syncSeedData(appliedVersion: Int): Int = db.withTransaction {
+        val existingEx = dao.getExercises()
+        val existingDays = dao.getDays()
+        val fresh = existingEx.isEmpty() && existingDays.isEmpty()
+        val plan = SeedSync.plan(
+            appliedVersion,
+            existingEx.mapNotNull { it.seedKey }.toSet(),
+            existingDays.mapNotNull { it.seedKey }.toSet(),
+        )
+        val exIds = existingEx.filter { it.seedKey != null }.associate { it.seedKey!! to it.id }.toMutableMap()
+
+        // 從 v1 升級時，舊的內建動作補上部位分類（只填空白，不覆蓋使用者改過的）
+        val groups = SeedData.exercises.associate { it.key to it.group }
+        if (appliedVersion < 2) existingEx.forEach { e ->
+            val g = e.seedKey?.let { groups[it] } ?: return@forEach
+            if (e.muscleGroup.isBlank()) dao.updateExercise(e.copy(muscleGroup = g))
+        }
+
+        plan.exercises.forEach { e ->
+            exIds[e.key] = dao.insertExercise(
+                Exercise(
+                    nameZh = e.nameZh, nameEn = e.nameEn, equipment = e.equipment,
+                    primaryMuscles = e.muscles, cuesText = e.cues.joinToString("\n"),
+                    imageKey = "ex_${e.key}", muscleGroup = e.group, seedKey = e.key,
+                )
+            )
+        }
+
+        // 新組合中已在其他組合練過的動作，沿用目前重量，不從 0 開始
+        val knownWeights = dao.getPlanItemsForExercises(exIds.values.toList())
+            .groupBy { it.exerciseId }.mapValues { (_, items) -> items.maxOf { it.currentWeightKg } }
+        var order = dao.maxDaySortOrder()
+        val comboIds = existingDays.filter { it.seedKey != null }.associate { it.seedKey!! to it.id }.toMutableMap()
+        plan.combos.forEach { c ->
+            val dayId = dao.insertDay(
+                WorkoutDay(name = c.name, subtitle = c.subtitle, colorHex = c.color, sortOrder = ++order, category = c.category, seedKey = c.key)
+            )
+            comboIds[c.key] = dayId
+            c.items.mapNotNull { seed -> exIds[seed.exKey]?.let { seed to it } }.forEachIndexed { j, (seed, exId) ->
+                dao.insertPlanItem(
+                    PlanItem(
+                        dayId = dayId, exerciseId = exId, sortOrder = j,
+                        targetSets = seed.sets, repMin = seed.repMin, repMax = seed.repMax,
+                        currentWeightKg = knownWeights[exId] ?: seed.weight, weightIncrementKg = seed.increment, note = seed.note,
                     )
                 )
             }
-            val dayIds = SeedData.days.mapIndexed { i, d ->
-                val dayId = dao.insertDay(WorkoutDay(name = d.name, subtitle = d.subtitle, colorHex = d.color, sortOrder = i))
-                d.items.forEachIndexed { j, it ->
-                    dao.insertPlanItem(
-                        PlanItem(
-                            dayId = dayId, exerciseId = exIds.getValue(it.exKey), sortOrder = j,
-                            targetSets = it.sets, repMin = it.repMin, repMax = it.repMax,
-                            currentWeightKg = it.weight, weightIncrementKg = it.increment, note = it.note,
-                        )
-                    )
-                }
-                dayId
-            }
-            SeedData.logs.forEach { log ->
-                val start = log.date.atTime(19, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                val sid = dao.insertSession(Session(dayId = dayIds[log.dayIndex], dateEpochDay = log.date.toEpochDay(), startedAt = start, finishedAt = start + 60 * 60_000))
-                val counters = mutableMapOf<String, Int>()
-                dao.insertSetLogs(log.sets.map { (key, w, rr) ->
-                    val idx = counters.merge(key, 1, Int::plus)!!
-                    SetLog(sessionId = sid, exerciseId = exIds.getValue(key), setIndex = idx, weightKg = w, reps = rr.first, rir = rr.second)
-                })
-            }
         }
+
+        if (fresh) SeedData.logs.forEach { log ->
+            val dayId = comboIds[log.comboKey] ?: return@forEach
+            val start = log.date.atTime(19, 0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val sid = dao.insertSession(Session(dayId = dayId, dateEpochDay = log.date.toEpochDay(), startedAt = start, finishedAt = start + 60 * 60_000))
+            val counters = mutableMapOf<String, Int>()
+            dao.insertSetLogs(log.sets.map { (key, w, rr) ->
+                val idx = counters.merge(key, 1, Int::plus)!!
+                SetLog(sessionId = sid, exerciseId = exIds.getValue(key), setIndex = idx, weightKg = w, reps = rr.first, rir = rr.second)
+            })
+        }
+        SeedData.VERSION
     }
 
     /**
      * 儲存（或覆寫）一次訓練。sessionId 為 null 時新增。
-     * updateWeights = true 時，把該日菜單的目前重量更新為每個動作的工作重量
+     * updateWeights = true 時，把所有組合中這些動作的目前重量更新為工作重量
      * （至少完成目標組數的最高重量，見 [ProgressionCalculator.workingWeight]）。
      */
     suspend fun saveSession(
@@ -105,9 +134,9 @@ class WorkoutRepository(private val db: GymDatabase) {
         })
         if (updateWeights) {
             val weightsByEx = sets.filter { it.reps > 0 }.groupBy({ it.exerciseId }, { it.weightKg })
-            val updated = dao.getPlan(dayId).mapNotNull { p ->
-                val w = weightsByEx[p.item.exerciseId]?.let { ProgressionCalculator.workingWeight(it, p.item.targetSets) }
-                w?.let { p.item.copy(currentWeightKg = it) }
+            // 同一動作可能出現在多個組合，全部同步成這次的工作重量
+            val updated = dao.getPlanItemsForExercises(weightsByEx.keys.toList()).map { item ->
+                item.copy(currentWeightKg = ProgressionCalculator.workingWeight(weightsByEx.getValue(item.exerciseId), item.targetSets)!!)
             }
             if (updated.isNotEmpty()) dao.updatePlanItems(updated)
         }
@@ -116,6 +145,27 @@ class WorkoutRepository(private val db: GymDatabase) {
 
     suspend fun deleteSession(id: Long) {
         dao.getSession(id)?.let { dao.deleteSession(it) }
+    }
+
+    // ---- 組合管理 ----
+    val allPlanItems = dao.observeAllPlanItems()
+
+    suspend fun createCombo(name: String, subtitle: String, category: String): Long = db.withTransaction {
+        dao.insertDay(
+            WorkoutDay(
+                name = name, subtitle = subtitle, category = category,
+                colorHex = SeedData.categoryColors[category] ?: 0xFF4FC3F7, sortOrder = dao.maxDaySortOrder() + 1,
+            )
+        )
+    }
+
+    suspend fun updateCombo(day: WorkoutDay) = dao.updateDay(day)
+
+    /** 有訓練紀錄的組合不刪（session 會被 CASCADE 一起刪掉），回傳是否已刪除。 */
+    suspend fun deleteCombo(day: WorkoutDay): Boolean = db.withTransaction {
+        if (dao.countSessionsForDay(day.id) > 0) return@withTransaction false
+        dao.deleteDay(day)
+        true
     }
 
     // ---- 菜單編輯 ----

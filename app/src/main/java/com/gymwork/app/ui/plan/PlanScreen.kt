@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -53,6 +54,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gymwork.app.data.db.PlanItem
 import com.gymwork.app.data.db.PlanItemWithExercise
+import com.gymwork.app.data.db.SeedData
+import com.gymwork.app.data.db.WorkoutDay
 import com.gymwork.app.data.repo.WorkoutRepository
 import com.gymwork.app.domain.formatKg
 import com.gymwork.app.ui.components.dayColor
@@ -62,12 +65,15 @@ import kotlinx.coroutines.launch
 fun PlanScreen(repo: WorkoutRepository, onExercise: (Long) -> Unit, onNewExercise: (Long) -> Unit) {
     val days by repo.days.collectAsStateWithLifecycle(emptyList())
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
-    LaunchedEffect(days) { if (selectedId == null) selectedId = days.firstOrNull()?.id }
+    LaunchedEffect(days) { if (days.none { it.id == selectedId }) selectedId = days.firstOrNull()?.id }
     val day = days.firstOrNull { it.id == selectedId }
     val scope = rememberCoroutineScope()
     var editing by remember { mutableStateOf<PlanItemWithExercise?>(null) }
     var deleting by remember { mutableStateOf<PlanItemWithExercise?>(null) }
     var picking by remember { mutableStateOf(false) }
+    var comboDialog by remember { mutableStateOf<ComboDialogMode?>(null) }
+    var deletingCombo by remember { mutableStateOf(false) }
+    var deleteBlocked by remember { mutableStateOf(false) }
 
     Scaffold(
         floatingActionButton = {
@@ -79,7 +85,7 @@ fun PlanScreen(repo: WorkoutRepository, onExercise: (Long) -> Unit, onNewExercis
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(top = pad.calculateTopPadding())) {
-            Text("菜單編輯", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
+            Text("組合編輯", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(16.dp))
             LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(days, key = { it.id }) { d ->
                     FilterChip(
@@ -88,8 +94,19 @@ fun PlanScreen(repo: WorkoutRepository, onExercise: (Long) -> Unit, onNewExercis
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = dayColor(d.colorHex), selectedLabelColor = Color.White),
                     )
                 }
+                item {
+                    AssistChip(onClick = { comboDialog = ComboDialogMode.Create }, label = { Text("＋ 新組合") })
+                }
             }
             if (day != null) {
+                Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${day.category.ifBlank { "其他" }}｜${day.subtitle}",
+                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { comboDialog = ComboDialogMode.Edit(day) }) { Text("編輯") }
+                    TextButton(onClick = { deletingCombo = true }) { Text("刪除") }
+                }
                 val plan by remember(day.id) { repo.plan(day.id) }.collectAsStateWithLifecycle(emptyList())
                 LazyColumn(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
@@ -137,13 +154,65 @@ fun PlanScreen(repo: WorkoutRepository, onExercise: (Long) -> Unit, onNewExercis
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
         )
     }
+    comboDialog?.let { mode ->
+        ComboDialog(
+            initial = (mode as? ComboDialogMode.Edit)?.day,
+            onDismiss = { comboDialog = null },
+            onSave = { name, subtitle, category ->
+                val target = (mode as? ComboDialogMode.Edit)?.day
+                scope.launch {
+                    if (target != null) {
+                        repo.updateCombo(target.copy(name = name, subtitle = subtitle, category = category))
+                    } else {
+                        selectedId = repo.createCombo(name, subtitle, category)
+                    }
+                }
+                comboDialog = null
+            },
+        )
+    }
+    if (deletingCombo && day != null) {
+        AlertDialog(
+            onDismissRequest = { deletingCombo = false },
+            title = { Text("刪除組合？") },
+            text = { Text("將刪除「${day.name}」與其中的動作設定。動作本身會保留在動作庫。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { if (!repo.deleteCombo(day)) deleteBlocked = true }
+                    deletingCombo = false
+                }) { Text("刪除") }
+            },
+            dismissButton = { TextButton(onClick = { deletingCombo = false }) { Text("取消") } },
+        )
+    }
+    if (deleteBlocked) {
+        AlertDialog(
+            onDismissRequest = { deleteBlocked = false },
+            title = { Text("無法刪除") },
+            text = { Text("這套組合已有訓練紀錄，刪除會連同紀錄一起消失，所以不提供刪除。") },
+            confirmButton = { TextButton(onClick = { deleteBlocked = false }) { Text("知道了") } },
+        )
+    }
     if (picking && day != null) {
         val all by repo.exercises.collectAsStateWithLifecycle(emptyList())
+        val plan by remember(day.id) { repo.plan(day.id) }.collectAsStateWithLifecycle(emptyList())
+        val inCombo = plan.map { it.exercise.id }.toSet()
+        var group by rememberSaveable { mutableStateOf<String?>(null) }
+        val groups = SeedData.muscleGroups + (if (all.any { it.muscleGroup.isBlank() }) listOf("") else emptyList())
+        val shown = all.filter { group == null || it.muscleGroup == group }
         AlertDialog(
             onDismissRequest = { picking = false },
             title = { Text("加入動作到 ${day.name}") },
             text = {
-                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                LazyColumn(Modifier.heightIn(max = 480.dp)) {
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            item { FilterChip(selected = group == null, onClick = { group = null }, label = { Text("全部") }) }
+                            items(groups) { g ->
+                                FilterChip(selected = group == g, onClick = { group = g }, label = { Text(g.ifBlank { "未分類" }) })
+                            }
+                        }
+                    }
                     item {
                         Text(
                             "＋ 建立新動作", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold,
@@ -151,9 +220,17 @@ fun PlanScreen(repo: WorkoutRepository, onExercise: (Long) -> Unit, onNewExercis
                         )
                         HorizontalDivider()
                     }
-                    items(all, key = { it.id }) { e ->
-                        Column(Modifier.fillMaxWidth().clickable { scope.launch { repo.addPlanItem(day.id, e.id) }; picking = false }.padding(vertical = 10.dp)) {
-                            Text(e.nameZh)
+                    items(shown, key = { it.id }) { e ->
+                        val added = e.id in inCombo
+                        Column(
+                            Modifier.fillMaxWidth()
+                                .clickable(enabled = !added) { scope.launch { repo.addPlanItem(day.id, e.id) }; picking = false }
+                                .padding(vertical = 10.dp),
+                        ) {
+                            Text(
+                                e.nameZh + if (added) "（已在組合中）" else "",
+                                color = if (added) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+                            )
                             Text(e.nameEn, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
@@ -162,6 +239,38 @@ fun PlanScreen(repo: WorkoutRepository, onExercise: (Long) -> Unit, onNewExercis
             confirmButton = { TextButton(onClick = { picking = false }) { Text("關閉") } },
         )
     }
+}
+
+private sealed interface ComboDialogMode {
+    data object Create : ComboDialogMode
+    data class Edit(val day: WorkoutDay) : ComboDialogMode
+}
+
+@Composable
+private fun ComboDialog(initial: WorkoutDay?, onDismiss: () -> Unit, onSave: (name: String, subtitle: String, category: String) -> Unit) {
+    var name by remember { mutableStateOf(initial?.name ?: "") }
+    var subtitle by remember { mutableStateOf(initial?.subtitle ?: "") }
+    var category by remember { mutableStateOf(initial?.category?.takeIf { it.isNotBlank() } ?: SeedData.categories.first()) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial == null) "新組合" else "編輯組合") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(name, { name = it }, label = { Text("名稱 *") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(subtitle, { subtitle = it }, label = { Text("說明（如：胸＋三頭）") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("類型", style = MaterialTheme.typography.labelMedium)
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(SeedData.categories) { c ->
+                        FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onSave(name.trim(), subtitle.trim(), category) }) { Text("儲存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable
