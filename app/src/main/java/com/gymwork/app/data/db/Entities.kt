@@ -5,6 +5,7 @@ import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
+/** 菜單組合（沿用原本「訓練日」資料表）。 */
 @Entity(tableName = "workout_day")
 data class WorkoutDay(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -14,6 +15,8 @@ data class WorkoutDay(
     val weekday: Int? = null,
     val colorHex: Long,        // ARGB
     val sortOrder: Int,
+    val category: String = "", // 組合類型，見 SeedData.categories
+    val seedKey: String? = null, // 內建組合的穩定 key；使用者自建為 null
 )
 
 @Entity(tableName = "exercise")
@@ -25,6 +28,8 @@ data class Exercise(
     val primaryMuscles: String,
     val cuesText: String,      // 動作要點，每行一點
     val imageKey: String? = null, // drawable 名稱，例如 "ex_chest_press"；null 或找不到 → placeholder
+    val muscleGroup: String = "", // 部位分類，見 SeedData.muscleGroups；空字串 = 未分類
+    val seedKey: String? = null,  // 內建動作的穩定 key；使用者自建為 null
 )
 
 @Entity(

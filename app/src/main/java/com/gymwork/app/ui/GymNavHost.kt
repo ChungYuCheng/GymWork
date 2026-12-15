@@ -27,12 +27,14 @@ import com.gymwork.app.ui.exercise.ExerciseEditScreen
 import com.gymwork.app.ui.history.HistoryScreen
 import com.gymwork.app.ui.plan.PlanScreen
 import com.gymwork.app.ui.session.SessionScreen
+import com.gymwork.app.ui.today.ComboScreen
 import com.gymwork.app.ui.today.TodayScreen
 
 object Routes {
     const val TODAY = "today"
     const val HISTORY = "history"
     const val PLAN = "plan"
+    fun combo(dayId: Long) = "combo/$dayId"
     fun session(dayId: Long, sessionId: Long? = null) = "session/$dayId?sessionId=${sessionId ?: -1}"
     fun exercise(id: Long) = "exercise/$id"
     fun exerciseEdit(id: Long, addToDay: Long? = null) = "exerciseEdit/$id?addToDay=${addToDay ?: -1}"
@@ -75,8 +77,12 @@ fun GymNavHost(repo: WorkoutRepository) {
     ) { pad ->
         NavHost(nav, startDestination = Routes.TODAY, modifier = Modifier.padding(bottom = if (showBar) pad.calculateBottomPadding() else androidx.compose.ui.unit.Dp(0f))) {
             composable(Routes.TODAY) {
-                TodayScreen(
-                    repo = repo,
+                TodayScreen(repo = repo, onOpenCombo = { dayId -> nav.navigate(Routes.combo(dayId)) })
+            }
+            composable("combo/{dayId}", arguments = listOf(navArgument("dayId") { type = NavType.LongType })) { e ->
+                ComboScreen(
+                    repo = repo, dayId = e.arguments!!.getLong("dayId"),
+                    onBack = { nav.popBackStack() },
                     onStart = { dayId -> nav.navigate(Routes.session(dayId)) },
                     onExercise = { nav.navigate(Routes.exercise(it)) },
                 )
