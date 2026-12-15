@@ -26,7 +26,11 @@ adb pair <IP>:<配對埠> <配對碼>   # 只需第一次
 adb connect <IP>:<連線埠>
 ```
 
-## 替換動作示意圖
-目前圖片為 placeholder。把圖片放到 `app/src/main/res/drawable/`，檔名用 `ex_<key>`
-（例如 `ex_chest_press.webp`），key 見 `app/src/main/java/com/gymwork/app/data/db/SeedData.kt`。
-App 找到同名圖檔就會自動顯示，不需改程式。
+## 動作示意圖
+每個內建動作都有示意圖，放在 `app/src/main/res/drawable-nodpi/`，檔名為 `ex_<key>`
+（`.png` 或 `.webp`），key 見 `app/src/main/java/com/gymwork/app/data/db/SeedData.kt`。
+App 依名稱找圖，找到同名圖檔就會自動顯示，找不到才顯示 placeholder，不需改程式。
+新增內建動作時要一併補圖，否則 `SeedDataTest.everyExerciseHasIllustration` 會失敗。
+
+圖片以 Codex CLI 的圖片生成產出，風格統一為：深藍底扁平插畫、同一位穿黑色上衣的男性、
+目標肌群以橘紅色標示、1536×1024（3:2）。產新圖時附上任一張既有圖當風格參考即可。

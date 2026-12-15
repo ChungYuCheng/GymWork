@@ -47,4 +47,12 @@ class SeedDataTest {
         assertTrue(log.comboKey, SeedData.combos.any { it.key == log.comboKey })
         log.sets.forEach { assertTrue(it.first, it.first in exKeys) }
     }
+
+    /** 每個內建動作都要有示意圖 drawable（ex_<key>），新增動作時別忘了補圖 */
+    @Test fun everyExerciseHasIllustration() {
+        val dir = java.io.File("src/main/res/drawable-nodpi")
+        val names = dir.listFiles().orEmpty().map { it.nameWithoutExtension }.toSet()
+        val missing = exKeys.filter { "ex_$it" !in names }
+        assertTrue("缺少示意圖：$missing", missing.isEmpty())
+    }
 }
